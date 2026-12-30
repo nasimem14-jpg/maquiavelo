@@ -306,6 +306,9 @@ body::after{display:none}
 @media (max-width:460px){.hero{width:150px}.setup p{font-size:12.5px}}
 .empty h2{margin-top:0}
 .setup p{margin-block:0 8px}
+.locked{display:flex;justify-content:space-between;align-items:center;gap:12px;width:100%;padding:11px 16px;border:1px solid var(--line);border-radius:999px;background:transparent;color:var(--muted);font:inherit;cursor:not-allowed}
+.soon-tag{font-size:12px}
+.locked.free:enabled{color:var(--fg);border-color:var(--fg);cursor:pointer}
 </style>
 </head>
 <body>
@@ -512,12 +515,16 @@ body::after{display:none}
     return s || c.models[0];
   }
   function getSel(which) {
+    if (which !== "audit" && prefs.main === "free::Gratis" && freeReady) return { conn: FREE, model: "Gratis" };
     var sel = resolveSel(which === "audit" ? prefs.audit : prefs.main);
     if (sel) return sel;
     if (which === "audit") return null;
     var c = conns.filter(function (x) { return x.models && x.models.length; })[0];
-    return c ? { conn: c, model: pickDefault(c) } : null;
+    if (c) return { conn: c, model: pickDefault(c) };
+    return freeReady ? { conn: FREE, model: "Gratis" } : null;
   }
+  var freeReady = false;
+  var FREE = { id: "free", type: "openai", baseUrl: "/api/chat?v=", models: ["Gratis"] };
   function shortModel(m) { return m.length > 24 ? m.slice(0, 23) + "…" : m; }
   function updateModelBtn() {
     var s = getSel("main");
@@ -855,11 +862,29 @@ body::after{display:none}
     sheetPanel.textContent = "";
     var h = sheetHead("Modelos"); sheetPanel.appendChild(h.head);
     var wrap = el("div", "form"); sheetPanel.appendChild(wrap);
+    var now = getSel("main"), on = !!now && now.conn === FREE;
+    wrap.appendChild(el("p", "label", "Incluido"));
+    var fb = el("button", "locked free"); fb.type = "button"; fb.disabled = !freeReady;
+    fb.setAttribute("aria-pressed", String(on));
+    fb.appendChild(el("span", "", "Gratis · GPT-OSS 120B"));
+    fb.appendChild(el("span", "soon-tag", !freeReady ? "Falta activarlo" : on ? "✓ En uso" : "Elegir"));
+    fb.addEventListener("click", function () { prefs.main = "free::Gratis"; saveSettings(); updateModelBtn(); openModels(); });
+    wrap.appendChild(fb);
+    [["Anthropic", ["Claude Opus 5.6", "Claude Sonnet 5.6", "Claude Haiku 5.5"]], ["OpenAI", ["GPT-6.3 Astra", "GPT-6.2 Sol", "GPT-6 Luna"]]].forEach(function (g) {
+      wrap.appendChild(el("p", "label", g[0]));
+      g[1].forEach(function (name) {
+        var b = el("button", "locked"); b.type = "button"; b.disabled = true;
+        b.appendChild(el("span", "", "🔒\uFE0E " + name));
+        b.appendChild(el("span", "soon-tag", "Próximamente"));
+        wrap.appendChild(b);
+      });
+    });
 
     var withModels = conns.some(function (c) { return c.models && c.models.length; });
     if (withModels) {
       var cur = getSel("main");
       var main = buildSelect("selMain", cur ? cur.conn.id + "::" + cur.model : "", false);
+      if (freeReady) { main.add(new Option("Gratis · GPT-OSS 120B", "free::Gratis"), 0); if (cur && cur.conn === FREE) main.value = "free::Gratis"; }
       main.addEventListener("change", function () { prefs.main = main.value; saveSettings(); updateModelBtn(); });
       wrap.appendChild(field("Modelo principal", main));
       var aud = buildSelect("selAudit", prefs.audit, true);
@@ -1359,6 +1384,7 @@ body::after{display:none}
 
   applyPrefs();
   updateModelBtn();
+  fetch("/api/chat").then(function (r) { return r.json(); }).then(function (j) { freeReady = !!j.ok; updateModelBtn(); }).catch(function () {});
   renderSide();
   refreshServer();
 })();
